@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { pageTransition } from '../../utils/animations'
+import TrustedInstitutionsSection from '../../components/sections/TrustedInstitutionsSection'
 
 const fadeUp = {
   hidden: { opacity: 0, y: 32, scale: 0.96 },
@@ -713,7 +714,14 @@ export default function OmedoClinic() {
         </div>
       </section>
 
-      {/* ── 5. NEED ENTERPRISE HOSPITAL CAPABILITIES? CROSS-LINK BANNER ── */}
+      {/* ── 5. TRUSTED BY LEADING INSTITUTIONS CONTAINER (CLINIC CATEGORY) ── */}
+      <TrustedInstitutionsSection
+        category="clinic"
+        className="my-6 sm:my-8"
+        subtitle="Specialty Clinics • Polyclinics • Outpatient Centers Across India"
+      />
+
+      {/* ── 6. NEED ENTERPRISE HOSPITAL CAPABILITIES? CROSS-LINK BANNER ── */}
       <section className="py-8 site-wrapper">
         <div className="bg-gradient-to-r from-[#00685e] to-[#004d46] text-white rounded-3xl p-6 sm:p-8 lg:p-10 shadow-xl flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
@@ -790,7 +798,7 @@ export default function OmedoClinic() {
         </div>
       </section>
 
-      {/* ── 7. FINAL HIGH-IMPACT CTA ── */}
+      {/* ── 8. FINAL HIGH-IMPACT CTA ── */}
       <section className="pt-2 sm:pt-3 pb-8 sm:pb-12 site-wrapper">
         <div className="bg-white rounded-3xl p-6 sm:p-8 lg:p-10 border border-[var(--t-border,#bcc9c6)]/60 shadow-xl text-center space-y-4 w-full max-w-5xl xl:max-w-6xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-[#afecde]/70 text-[#00685e]">

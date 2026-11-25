@@ -4,6 +4,71 @@
 
 import { http, API_ENDPOINTS } from './apiClient'
 import { sanitizeUrl } from '../utils/imageUtils'
+import { safeGetItem, safeSetItem } from '../utils/storage'
+
+const CLIENT_CATEGORIES_STORAGE_KEY = 'omedo_client_categories'
+
+/**
+ * Normalize client category to 'clinic' | 'hms' | 'both'
+ * @param {string} [val]
+ * @returns {'clinic' | 'hms' | 'both'}
+ */
+export function normalizeClientCategory(val) {
+  const s = String(val || '').trim().toLowerCase()
+  if (s === 'clinic' || s === 'omedo clinic' || s === 'omedo-clinic') return 'clinic'
+  if (s === 'hms' || s === 'omedo hms' || s === 'omedo-hms') return 'hms'
+  return 'both'
+}
+
+/**
+ * Persist client category locally by ID and name so category filtering survives reloads
+ * even if the backend schema does not echo back a category field.
+ */
+export function saveClientCategory(id, name, category) {
+  const normalized = normalizeClientCategory(category)
+  try {
+    const raw = safeGetItem(CLIENT_CATEGORIES_STORAGE_KEY)
+    const map = raw ? JSON.parse(raw) : {}
+    if (id !== undefined && id !== null && id !== '') {
+      map[`id:${id}`] = normalized
+    }
+    if (name && typeof name === 'string') {
+      map[`name:${name.trim().toLowerCase()}`] = normalized
+    }
+    safeSetItem(CLIENT_CATEGORIES_STORAGE_KEY, map)
+  } catch {
+    // Ignore storage errors
+  }
+  return normalized
+}
+
+/**
+ * Resolve a client's category from API fields or local category map
+ * @param {Object} client
+ * @returns {'clinic' | 'hms' | 'both'}
+ */
+export function resolveClientCategory(client = {}) {
+  const direct = client.category || client.client_category || client.product_category || client.clientCategory
+  if (direct) return normalizeClientCategory(direct)
+
+  try {
+    const raw = safeGetItem(CLIENT_CATEGORIES_STORAGE_KEY)
+    if (raw) {
+      const map = JSON.parse(raw)
+      if (client.id !== undefined && client.id !== null && map[`id:${client.id}`]) {
+        return normalizeClientCategory(map[`id:${client.id}`])
+      }
+      const nameKey = (client.client_name || client.name || '').trim().toLowerCase()
+      if (nameKey && map[`name:${nameKey}`]) {
+        return normalizeClientCategory(map[`name:${nameKey}`])
+      }
+    }
+  } catch {
+    // Ignore parse errors
+  }
+
+  return 'both'
+}
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -37,17 +102,23 @@ export async function fetchCompanyClients() {
  * @returns {Promise<any>}
  */
 export async function createCompanyClient(payload) {
+  const category = normalizeClientCategory(payload.category)
+  const clientName = (payload.client_name || payload.name || '').trim().slice(0, 255)
   const body = {
-    client_name: (payload.client_name || payload.name || '').trim().slice(0, 255),
+    client_name: clientName,
     logo_url: sanitizeUrl(payload.logo_url || payload.logoUrl),
     website_url: sanitizeUrl(payload.website_url || payload.websiteUrl),
     short_description: (payload.short_description || payload.location || payload.description || '').slice(0, 500),
     display_order: Number(payload.display_order ?? payload.displayOrder ?? 0),
     is_featured: payload.is_featured ?? payload.featured ?? true,
     is_active: payload.is_active ?? (payload.status !== 'INACTIVE'),
+    category,
   }
 
-  return http.post(API_ENDPOINTS.COMPANY_CLIENTS, body)
+  const res = await http.post(API_ENDPOINTS.COMPANY_CLIENTS, body)
+  const savedId = res?.data?.id ?? res?.id
+  saveClientCategory(savedId, clientName, category)
+  return res
 }
 
 /**
@@ -57,16 +128,20 @@ export async function createCompanyClient(payload) {
  * @returns {Promise<any>}
  */
 export async function updateCompanyClient(id, payload) {
+  const category = normalizeClientCategory(payload.category)
+  const clientName = (payload.client_name || payload.name || '').trim().slice(0, 255)
   const body = {
-    client_name: (payload.client_name || payload.name || '').trim().slice(0, 255),
+    client_name: clientName,
     logo_url: sanitizeUrl(payload.logo_url || payload.logoUrl),
     website_url: sanitizeUrl(payload.website_url || payload.websiteUrl),
     short_description: (payload.short_description || payload.location || payload.description || '').slice(0, 500),
     display_order: Number(payload.display_order ?? payload.displayOrder ?? 0),
     is_featured: payload.is_featured ?? payload.featured ?? true,
     is_active: payload.is_active ?? (payload.status !== 'INACTIVE'),
+    category,
   }
 
+  saveClientCategory(id, clientName, category)
   return http.put(`${API_ENDPOINTS.COMPANY_CLIENTS}/${id}`, body)
 }
 
@@ -142,8 +217,9 @@ export async function fetchWebsiteClients() {
  * @param {boolean} [params.isActive=true] - Initial active status
  * @returns {Promise<{ message?: string, data?: any }>}
  */
-export async function postClientDetails({ file, clientName, cityName, isActive = true }) {
+export async function postClientDetails({ file, clientName, cityName, isActive = true, category }) {
   const formData = new FormData()
+  const normalizedCategory = category ? normalizeClientCategory(category) : undefined
 
   if (file) {
     formData.append('file', file)
@@ -154,10 +230,17 @@ export async function postClientDetails({ file, clientName, cityName, isActive =
   if (cityName) {
     formData.append('cityName', cityName.slice(0, 100))
   }
+  if (normalizedCategory) {
+    formData.append('category', normalizedCategory)
+  }
   formData.append('isActive', String(isActive !== false))
 
   try {
-    return await http.post(API_ENDPOINTS.WEBSITE_CLIENTS, formData, { isFormData: true })
+    const res = await http.post(API_ENDPOINTS.WEBSITE_CLIENTS, formData, { isFormData: true })
+    if (normalizedCategory) {
+      saveClientCategory(res?.data?.id ?? res?.id, clientName, normalizedCategory)
+    }
+    return res
   } catch (err) {
     throw err instanceof Error ? err : new Error('Failed to post client details. Please try again.')
   }

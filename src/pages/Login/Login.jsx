@@ -32,9 +32,13 @@ import {
   patchTestimonialStatus,
   formatLogoUrl,
   getClientImageUrl,
+  normalizeClientCategory,
+  saveClientCategory,
+  resolveClientCategory,
   API_BASE_URL,
 } from '../../services/api'
 import SafeImage from '../../components/common/SafeImage'
+import BannersManager from '../../components/admin/BannersManager'
 import { safeSetItem, safeGetItem } from '../../utils/storage'
 
 export default function Login() {
@@ -185,6 +189,7 @@ export default function Login() {
     featured: Boolean(c.is_featured ?? c.featured ?? true),
     displayOrder: c.display_order ?? idx,
     badgeColor: c.badgeColor || '#00685e',
+    category: resolveClientCategory(c),
   })
 
   // Normalizer for Testimonials
@@ -371,6 +376,7 @@ export default function Login() {
     setModalType(activeMenu === 'queries' ? 'clients' : activeMenu)
     setNewItemData({
       rating: 5,
+      category: 'hms',
     })
     setHoverRating(0)
     setModalError(null)
@@ -384,6 +390,7 @@ export default function Login() {
     setNewItemData({
       name: item.name || '',
       location: item.location || '',
+      category: item.category || resolveClientCategory(item),
       organization: item.organization || '',
       content: item.content || '',
       role: item.role || '',
@@ -798,6 +805,7 @@ export default function Login() {
         setModalError('Hospital Logo upload is compulsory.')
         return
       }
+      const category = normalizeClientCategory(newItemData.category || 'hms')
 
       setIsSaving(true)
       let savedRecord = null
@@ -820,6 +828,7 @@ export default function Login() {
               clientName: name,
               cityName: location || '',
               isActive: true,
+              category,
             })
             if (apiRes && apiRes.data) {
               savedRecord = apiRes.data
@@ -841,6 +850,7 @@ export default function Login() {
               short_description: location,
               is_featured: true,
               is_active: true,
+              category,
             })
             if (updateRes) savedRecord = updateRes.data || updateRes || savedRecord
           } catch (err) {
@@ -855,6 +865,7 @@ export default function Login() {
               short_description: location,
               is_featured: true,
               is_active: true,
+              category,
             })
             if (createRes) savedRecord = createRes.data || createRes || savedRecord
           } catch (err) {
@@ -866,6 +877,9 @@ export default function Login() {
       } finally {
         setIsSaving(false)
       }
+
+      const finalId = savedRecord?.id || (editingItem ? editingItem.id : Date.now())
+      saveClientCategory(finalId, savedRecord?.client_name || name, category)
 
       const finalLogo = formatLogoUrl(
         savedRecord?.image_base64 ||
@@ -880,20 +894,21 @@ export default function Login() {
             item.id === editingItem.id || idx === editingItem.index
               ? {
                   ...item,
-                  id: savedRecord?.id || item.id,
+                  id: finalId,
                   name: savedRecord?.client_name || name,
                   location: savedRecord?.short_description || savedRecord?.city_name || location,
                   logoUrl: finalLogo,
                   logoText: (savedRecord?.client_name || name).slice(0, 10).toUpperCase(),
                   status: (savedRecord?.is_active ?? true) ? 'ACTIVE' : 'INACTIVE',
                   featured: Boolean(savedRecord?.is_featured ?? true),
+                  category,
                 }
               : item
           )
         )
       } else {
         const created = {
-          id: savedRecord?.id || Date.now(),
+          id: finalId,
           name: savedRecord?.client_name || name,
           location: savedRecord?.short_description || savedRecord?.city_name || location,
           logoUrl: finalLogo,
@@ -901,6 +916,7 @@ export default function Login() {
           badgeColor: '#00685e',
           status: (savedRecord?.is_active ?? true) ? 'ACTIVE' : 'INACTIVE',
           featured: Boolean(savedRecord?.is_featured ?? true),
+          category,
         }
         setClients([created, ...clients])
       }
@@ -1021,6 +1037,12 @@ export default function Login() {
       label: 'Reviews Manager',
       icon: 'rate_review',
       desc: 'Doctor testimonials & ratings',
+    },
+    {
+      id: 'banners',
+      label: 'Banners Manager',
+      icon: 'view_carousel',
+      desc: 'Homepage slider banners & autoplay',
     },
   ]
 
@@ -1196,6 +1218,7 @@ export default function Login() {
                     {activeMenu === 'queries' && 'Client Queries & Demo Requests'}
                     {activeMenu === 'clients' && 'Client Logos'}
                     {activeMenu === 'reviews' && 'Reviews Manager'}
+                    {activeMenu === 'banners' && 'Banners Manager'}
                   </span>
                   {activeMenu === 'queries' && (
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
@@ -1208,6 +1231,7 @@ export default function Login() {
                   {activeMenu === 'queries' && 'Manage, inspect, and export inbound doctor demo inquiries & hospital consultation requests.'}
                   {activeMenu === 'clients' && 'Manage, filter, and upload partner hospital & clinic chain logos.'}
                   {activeMenu === 'reviews' && 'Moderate, approve, and curate verified doctor testimonials & star ratings.'}
+                  {activeMenu === 'banners' && 'Manage homepage product banners and slideshow autoplay interval.'}
                 </p>
               </div>
 
@@ -1308,6 +1332,7 @@ export default function Login() {
             </div>
 
             {/* ── TOOLBAR: FILTER CONTROLS + DATE RANGE + SEARCH + EXPORT CONTROLS ── */}
+            {activeMenu !== 'banners' && (
             <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-xs mb-5 flex flex-col gap-3">
               
               <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
@@ -1511,6 +1536,7 @@ export default function Login() {
               </div>
 
             </div>
+            )}
 
             {/* ═════════════════════════════════════════════════════════════ */}
             {/* 1. QUERIES SECTION: TABLE & CARDS VIEW                        */}
@@ -1864,9 +1890,20 @@ export default function Login() {
                         className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between"
                       >
                         <div>
-                          <h3 className="text-xs font-bold text-[#0f172a] truncate mb-0.5" title={client.name}>
-                            {client.name}
-                          </h3>
+                          <div className="flex items-center justify-between gap-1 mb-0.5">
+                            <h3 className="text-xs font-bold text-[#0f172a] truncate" title={client.name}>
+                              {client.name}
+                            </h3>
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${
+                              (client.category || 'both') === 'clinic'
+                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                : (client.category || 'both') === 'hms'
+                                ? 'bg-teal-50 text-[#00685e] border border-teal-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}>
+                              {(client.category || 'both') === 'clinic' ? 'Clinic' : (client.category || 'both') === 'hms' ? 'HMS' : 'Both'}
+                            </span>
+                          </div>
 
                           <div className="my-1.5 h-18 sm:h-20 w-full rounded-xl flex items-center justify-center p-1 bg-white border border-slate-200/80 shadow-2xs overflow-hidden">
                             <SafeImage
@@ -2036,6 +2073,11 @@ export default function Login() {
                   })}
               </div>
             )}
+
+            {/* ═════════════════════════════════════════════════════════════ */}
+            {/* 4. BANNERS MANAGER (HOMEPAGE SLIDER)                          */}
+            {/* ═════════════════════════════════════════════════════════════ */}
+            {activeMenu === 'banners' && <BannersManager />}
 
           </main>
         </div>
@@ -2246,6 +2288,39 @@ export default function Login() {
                           }}
                           className="w-full px-3.5 py-2.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--t-primary)]/25 focus:border-[var(--t-primary)]"
                         />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-[#334155] mb-1.5">
+                          Product Category <span className="text-red-500">*</span>
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { value: 'clinic', label: 'OMEDO Clinic', icon: 'stethoscope' },
+                            { value: 'hms', label: 'OMEDO HMS', icon: 'domain' },
+                            { value: 'both', label: 'Both Pages', icon: 'layers' },
+                          ].map((opt) => {
+                            const selected = (newItemData.category || 'hms') === opt.value
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => {
+                                  setNewItemData({ ...newItemData, category: opt.value })
+                                  if (modalError) setModalError(null)
+                                }}
+                                className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                  selected
+                                    ? 'bg-[#00685e] text-white border-[#00685e] shadow-xs'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-sm">{opt.icon}</span>
+                                <span>{opt.label}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
                       </div>
 
                       <div>

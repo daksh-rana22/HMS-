@@ -42,6 +42,9 @@ export {
   postClientDetails,
   deleteWebsiteClient,
   patchWebsiteClientStatus,
+  normalizeClientCategory,
+  saveClientCategory,
+  resolveClientCategory,
 } from './clients.service'
 
 // Testimonials & Reviews
@@ -55,6 +58,18 @@ export {
   patchTestimonialStatus,
   formatTestimonialPayload,
 } from './testimonials.service'
+
+// Banners Management
+export {
+  fetchBanners,
+  createBanner,
+  updateBanner,
+  deleteBanner,
+  getCachedBanners,
+  getBannerSlideDuration,
+  saveBannerSlideDuration,
+  normalizeBannerRecord,
+} from './banners.service'
 
 // Export & File Utilities
 export {
