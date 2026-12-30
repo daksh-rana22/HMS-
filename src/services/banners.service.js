@@ -1,14 +1,11 @@
 /**
- * Homepage Product Banners API & LocalStorage Sync Service
- * Supports backend REST API (/it/api/v1/omedo/websites/banners) with seamless
- * localStorage persistence fallback so banners work immediately in both Admin and Home.
+ * Homepage Product Banners API Service
+ * Connects directly to backend REST API: /it/api/v1/omedo/websites/banners
  */
 
-import { http, API_ENDPOINTS } from './apiClient'
-import { safeGetItem, safeSetItem } from '../utils/storage'
-import { sanitizeUrl } from '../utils/imageUtils'
+import { http, API_ENDPOINTS, API_BASE_URL } from './apiClient'
+import { getAuthHeaders } from './auth.service'
 
-const BANNERS_STORAGE_KEY = 'omedo_admin_banners'
 const BANNER_DURATION_STORAGE_KEY = 'omedo_banner_slide_duration'
 
 function notifyBannersUpdated() {
@@ -19,7 +16,7 @@ function notifyBannersUpdated() {
 
 export function getBannerSlideDuration() {
   try {
-    const raw = safeGetItem(BANNER_DURATION_STORAGE_KEY)
+    const raw = localStorage.getItem(BANNER_DURATION_STORAGE_KEY)
     const parsed = Number(raw)
     if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 60) return parsed
   } catch {
@@ -30,49 +27,75 @@ export function getBannerSlideDuration() {
 
 export function saveBannerSlideDuration(seconds) {
   const safeVal = Math.max(1, Math.min(60, Number(seconds) || 5))
-  safeSetItem(BANNER_DURATION_STORAGE_KEY, String(safeVal))
+  try {
+    localStorage.setItem(BANNER_DURATION_STORAGE_KEY, String(safeVal))
+  } catch {
+    // Ignore
+  }
   notifyBannersUpdated()
   return safeVal
 }
 
-export function getCachedBanners() {
-  try {
-    const raw = safeGetItem(BANNERS_STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed
+/**
+ * Resolve backend banner image URLs such as `/v1/omedo/websites/banners/1/image`
+ * into full gateway URLs `https://api.omedosoft.com/it/api/v1/omedo/websites/banners/1/image`.
+ */
+export function resolveBannerImageUrl(rawUrl, id) {
+  if (rawUrl && typeof rawUrl === 'string') {
+    const trimmed = rawUrl.trim()
+    if (
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('data:') ||
+      trimmed.startsWith('blob:')
+    ) {
+      return trimmed
     }
-  } catch {
-    // Ignore
+    if (trimmed.startsWith('/it/api/')) {
+      return `${API_BASE_URL}${trimmed}`
+    }
+    if (trimmed.startsWith('/v1/')) {
+      return `${API_BASE_URL}/it/api${trimmed}`
+    }
+    if (trimmed.startsWith('/')) {
+      return `${API_BASE_URL}/it/api${trimmed}`
+    }
   }
-  return []
-}
-
-function setCachedBanners(list) {
-  const sorted = [...list].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
-  safeSetItem(BANNERS_STORAGE_KEY, sorted)
-  notifyBannersUpdated()
-  return sorted
+  if (id !== undefined && id !== null) {
+    return `${API_ENDPOINTS.BANNERS}/${id}/image`
+  }
+  return ''
 }
 
 export function normalizeBannerRecord(b, idx = 0) {
+  const id = b.id ?? b.banner_id ?? idx + 1
+  const rawImage = b.image_url || b.imageUrl || b.image_base64 || ''
   return {
-    id: b.id !== undefined ? b.id : Date.now() + idx,
-    title: (b.title || 'Homepage Banner').trim(),
+    id,
+    title: (b.banner_title || b.bannerTitle || b.title || 'Homepage Banner').trim(),
     description: b.description || '',
     sort_order: Number(b.sort_order ?? b.sortOrder ?? b.display_order ?? idx + 1),
-    is_active: b.is_active !== undefined ? Boolean(b.is_active) : (b.isActive !== undefined ? Boolean(b.isActive) : true),
-    redirect_path: b.redirect_path || b.redirectPath || '',
-    image_url: sanitizeUrl(b.image_url || b.imageUrl || b.image_base64 || '') || b.image_url || b.imageUrl || '',
+    is_active:
+      b.is_active !== undefined
+        ? Boolean(b.is_active)
+        : b.isActive !== undefined
+        ? Boolean(b.isActive)
+        : true,
+    image_url: resolveBannerImageUrl(rawImage, id),
   }
 }
 
 /**
- * Fetch banners from backend API with localStorage cache fallback
+ * Fetch banners from backend API (public endpoint)
+ * @param {Object} [params]
+ * @param {boolean} [params.isActive] - Optional filter: true = active only, false = inactive only
  */
-export async function fetchBanners() {
+export async function fetchBanners({ isActive } = {}) {
   try {
-    const data = await http.get(API_ENDPOINTS.BANNERS, {
+    const query =
+      isActive !== undefined && isActive !== null ? `?isActive=${Boolean(isActive)}` : ''
+    const data = await http.get(`${API_ENDPOINTS.BANNERS}${query}`, {
+      headers: getAuthHeaders(),
       skipAuth: true,
       requireAuth: false,
     })
@@ -82,119 +105,133 @@ export async function fetchBanners() {
     else if (data && Array.isArray(data.content)) list = data.content
     else if (data && Array.isArray(data.results)) list = data.results
 
-    if (list.length > 0) {
-      const normalized = list.map(normalizeBannerRecord)
-      return { success: true, list: setCachedBanners(normalized) }
-    }
+    const normalized = list
+      .map(normalizeBannerRecord)
+      .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    return { success: true, list: normalized }
   } catch (err) {
-    console.warn('fetchBanners fallback to local cache:', err?.message || err)
+    console.warn('fetchBanners error:', err?.message || err)
+    return { success: false, list: [], error: err?.message }
   }
-
-  const cached = getCachedBanners().map(normalizeBannerRecord)
-  return { success: true, list: cached, offline: true }
 }
 
 /**
- * Create a new banner
+ * Helper to build multipart FormData for banner create/update
+ */
+function buildBannerFormData({ title, sort_order, is_active, file }) {
+  const formData = new FormData()
+  formData.append('bannerTitle', (title || 'Homepage Banner').trim())
+  formData.append('sortOrder', String(Math.max(1, Number(sort_order) || 1)))
+  formData.append('isActive', String(Boolean(is_active)))
+  if (file) formData.append('file', file)
+  return formData
+}
+
+/**
+ * Rebalance banner sort orders so every banner has a unique sequential order (1, 2, 3...)
+ * and no two banners share the same sort_order.
+ */
+async function rebalanceBannerSortOrders(priorityId, desiredOrder) {
+  const { list } = await fetchBanners()
+  if (!list || list.length === 0) return list
+
+  const others = list
+    .filter((b) => String(b.id) !== String(priorityId))
+    .sort((a, b) => Number(a.sort_order) - Number(b.sort_order) || Number(a.id) - Number(b.id))
+
+  const priorityItem = list.find((b) => String(b.id) === String(priorityId))
+  const ordered = [...others]
+
+  if (priorityItem) {
+    const targetIdx = Math.max(0, Math.min(ordered.length, (Number(desiredOrder) || 1) - 1))
+    ordered.splice(targetIdx, 0, priorityItem)
+  }
+
+  const updates = []
+  ordered.forEach((b, idx) => {
+    const targetOrder = idx + 1
+    if (Number(b.sort_order) !== targetOrder) {
+      const fd = buildBannerFormData({
+        title: b.title,
+        sort_order: targetOrder,
+        is_active: b.is_active,
+      })
+      updates.push(http.put(`${API_ENDPOINTS.BANNERS}/${b.id}`, fd, { isFormData: true }))
+    }
+  })
+
+  if (updates.length > 0) {
+    await Promise.all(updates)
+  }
+}
+
+/**
+ * Create a new banner on backend API
+ * POST /it/api/v1/omedo/websites/banners
+ * Multipart fields: bannerTitle, sortOrder, isActive, file
  */
 export async function createBanner({
   title,
-  description = '',
   sort_order = 1,
   is_active = true,
-  redirect_path = '',
   file,
-  image_url = '',
 }) {
-  const formData = new FormData()
-  formData.append('title', (title || 'Homepage Banner').trim())
-  if (description) formData.append('description', description)
-  formData.append('sort_order', String(Number(sort_order) || 1))
-  formData.append('is_active', String(Boolean(is_active)))
-  if (redirect_path) formData.append('redirect_path', redirect_path)
-  if (file) formData.append('file', file)
+  const targetOrder = Math.max(1, Number(sort_order) || 1)
+  const formData = buildBannerFormData({ title, sort_order: targetOrder, is_active, file })
 
-  let savedRecord = null
-  try {
-    const res = await http.post(API_ENDPOINTS.BANNERS, formData, { isFormData: true })
-    savedRecord = res?.data || res
-  } catch (err) {
-    console.warn('Backend createBanner notice (saving locally):', err?.message || err)
+  const res = await http.post(API_ENDPOINTS.BANNERS, formData, { isFormData: true })
+  const createdId = res?.data?.id ?? res?.data?.banner_id ?? res?.id ?? res?.banner_id
+  if (createdId !== undefined && createdId !== null) {
+    await rebalanceBannerSortOrders(createdId, targetOrder)
   }
-
-  const newBanner = normalizeBannerRecord({
-    ...(savedRecord || {}),
-    id: savedRecord?.id || Date.now(),
-    title: savedRecord?.title || title || 'Homepage Banner',
-    description: savedRecord?.description ?? description,
-    sort_order: savedRecord?.sort_order ?? sort_order,
-    is_active: savedRecord?.is_active ?? is_active,
-    redirect_path: savedRecord?.redirect_path ?? redirect_path,
-    image_url: savedRecord?.image_url || savedRecord?.imageUrl || image_url,
-  })
-
-  const updated = setCachedBanners([...getCachedBanners(), newBanner])
-  return { success: true, banner: newBanner, list: updated }
+  notifyBannersUpdated()
+  const refreshed = await fetchBanners()
+  return { success: true, data: res?.data || res, list: refreshed.list }
 }
 
 /**
- * Update an existing banner
+ * Update an existing banner on backend API
+ * PUT /it/api/v1/omedo/websites/banners/{banner_id}
+ * Multipart fields: bannerTitle, sortOrder, isActive, optional file
  */
 export async function updateBanner(id, {
   title,
-  description = '',
   sort_order = 1,
   is_active = true,
-  redirect_path = '',
   file,
-  image_url = '',
 }) {
-  const formData = new FormData()
-  formData.append('title', (title || 'Homepage Banner').trim())
-  if (description) formData.append('description', description)
-  formData.append('sort_order', String(Number(sort_order) || 1))
-  formData.append('is_active', String(Boolean(is_active)))
-  if (redirect_path) formData.append('redirect_path', redirect_path)
-  if (file) formData.append('file', file)
+  const targetOrder = Math.max(1, Number(sort_order) || 1)
+  const formData = buildBannerFormData({ title, sort_order: targetOrder, is_active, file })
 
-  let savedRecord = null
-  try {
-    const res = await http.patch(`${API_ENDPOINTS.BANNERS}/${id}`, formData, { isFormData: true })
-    savedRecord = res?.data || res
-  } catch (err) {
-    console.warn('Backend updateBanner notice (updating locally):', err?.message || err)
-  }
-
-  const existing = getCachedBanners()
-  const updatedList = existing.map((b) =>
-    b.id === id
-      ? normalizeBannerRecord({
-          ...b,
-          ...(savedRecord || {}),
-          id,
-          title: savedRecord?.title || title || b.title,
-          description: savedRecord?.description ?? description,
-          sort_order: savedRecord?.sort_order ?? sort_order,
-          is_active: savedRecord?.is_active ?? is_active,
-          redirect_path: savedRecord?.redirect_path ?? redirect_path,
-          image_url: savedRecord?.image_url || savedRecord?.imageUrl || image_url || b.image_url,
-        })
-      : b
-  )
-
-  return { success: true, list: setCachedBanners(updatedList) }
+  const res = await http.put(`${API_ENDPOINTS.BANNERS}/${id}`, formData, { isFormData: true })
+  await rebalanceBannerSortOrders(id, targetOrder)
+  notifyBannersUpdated()
+  const refreshed = await fetchBanners()
+  return { success: true, data: res?.data || res, list: refreshed.list }
 }
 
 /**
- * Delete a banner
+ * Toggle banner active status
+ * PATCH /it/api/v1/omedo/websites/banners/{banner_id}/status
+ * Body: { "is_active": true/false }
+ */
+export async function patchBannerStatus(id, isActive) {
+  const res = await http.patch(`${API_ENDPOINTS.BANNERS}/${id}/status`, {
+    is_active: Boolean(isActive),
+  })
+  notifyBannersUpdated()
+  const refreshed = await fetchBanners()
+  return { success: true, data: res?.data || res, list: refreshed.list }
+}
+
+/**
+ * Delete a banner on backend API
+ * DELETE /it/api/v1/omedo/websites/banners/{banner_id}
  */
 export async function deleteBanner(id) {
-  try {
-    await http.delete(`${API_ENDPOINTS.BANNERS}/${id}`)
-  } catch (err) {
-    console.warn('Backend deleteBanner notice (removing locally):', err?.message || err)
-  }
-
-  const remaining = getCachedBanners().filter((b) => b.id !== id)
-  return { success: true, list: setCachedBanners(remaining) }
+  await http.delete(`${API_ENDPOINTS.BANNERS}/${id}`)
+  await rebalanceBannerSortOrders(null, 1)
+  notifyBannersUpdated()
+  const refreshed = await fetchBanners()
+  return { success: true, list: refreshed.list }
 }

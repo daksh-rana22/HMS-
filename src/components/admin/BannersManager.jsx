@@ -3,26 +3,11 @@ import {
   fetchBanners,
   createBanner,
   updateBanner,
+  patchBannerStatus,
   deleteBanner,
   getBannerSlideDuration,
   saveBannerSlideDuration,
 } from '../../services/api'
-
-const OMEDO_REDIRECT_OPTIONS = [
-  { value: '', label: 'None / No Redirect' },
-  { value: '/omedo-clinic', label: 'OMEDO Clinic Edition (/omedo-clinic)' },
-  { value: '/omedo-hms', label: 'OMEDO HMS Edition (/omedo-hms)' },
-  { value: '/abdm-integration', label: 'ABDM Integration (/abdm-integration)' },
-  { value: '/modules', label: 'All HMS Modules (/modules)' },
-  { value: '/modules/clinical', label: 'Clinical & EMR (/modules/clinical)' },
-  { value: '/modules/ipd', label: 'IPD & Bed Management (/modules/ipd)' },
-  { value: '/modules/billing-accounts', label: 'Billing & Accounts (/modules/billing-accounts)' },
-  { value: '/modules/laboratory', label: 'Laboratory LIS (/modules/laboratory)' },
-  { value: '/modules/reports', label: 'Reports & Analytics (/modules/reports)' },
-  { value: '/modules/it-admin', label: 'IT Admin & Security (/modules/it-admin)' },
-  { value: '/contact', label: 'Book Demo / Contact (/contact)' },
-  { value: '/about', label: 'About OMEDO (/about)' },
-]
 
 export default function BannersManager() {
   const [banners, setBanners] = useState([])
@@ -38,7 +23,6 @@ export default function BannersManager() {
   const [description, setDescription] = useState('')
   const [sortOrder, setSortOrder] = useState(1)
   const [isActive, setIsActive] = useState(true)
-  const [redirectPath, setRedirectPath] = useState('')
   const [fileBlob, setFileBlob] = useState(null)
   const [filePreview, setFilePreview] = useState('')
 
@@ -67,7 +51,6 @@ export default function BannersManager() {
     setDescription('')
     setSortOrder(banners.length + 1)
     setIsActive(true)
-    setRedirectPath('')
     setFileBlob(null)
     setFilePreview('')
     setBannerError('')
@@ -81,7 +64,6 @@ export default function BannersManager() {
     setDescription(banner.description || '')
     setSortOrder(banner.sort_order ?? 1)
     setIsActive(Boolean(banner.is_active))
-    setRedirectPath(banner.redirect_path || '')
     setFileBlob(null)
     setFilePreview(banner.image_url || '')
     setBannerError('')
@@ -122,7 +104,6 @@ export default function BannersManager() {
           description: description.trim(),
           sort_order: sortOrder,
           is_active: isActive,
-          redirect_path: redirectPath,
           file: fileBlob,
           image_url: filePreview,
         })
@@ -134,7 +115,6 @@ export default function BannersManager() {
           description: description.trim(),
           sort_order: sortOrder,
           is_active: isActive,
-          redirect_path: redirectPath,
           file: fileBlob,
           image_url: filePreview,
         })
@@ -152,17 +132,22 @@ export default function BannersManager() {
 
   const handleDeleteBanner = async (banner) => {
     if (!window.confirm(`Delete banner "${banner.title}"?`)) return
-    const res = await deleteBanner(banner.id)
-    if (res?.list) setBanners(res.list)
-    showSuccessNotice('Banner deleted.')
+    try {
+      const res = await deleteBanner(banner.id)
+      if (res?.list) setBanners(res.list)
+      showSuccessNotice('Banner deleted.')
+    } catch (err) {
+      setBannerError(err?.message || 'Failed to delete banner.')
+    }
   }
 
   const handleToggleBannerStatus = async (banner) => {
-    const res = await updateBanner(banner.id, {
-      ...banner,
-      is_active: !banner.is_active,
-    })
-    if (res?.list) setBanners(res.list)
+    try {
+      const res = await patchBannerStatus(banner.id, !banner.is_active)
+      if (res?.list) setBanners(res.list)
+    } catch (err) {
+      setBannerError(err?.message || 'Failed to update banner status.')
+    }
   }
 
   return (
@@ -238,11 +223,6 @@ export default function BannersManager() {
                     </h4>
                     {banner.description && (
                       <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">{banner.description}</p>
-                    )}
-                    {banner.redirect_path && (
-                      <p className="text-[11px] font-mono text-[#00685e] truncate">
-                        Redirect: {banner.redirect_path}
-                      </p>
                     )}
                   </div>
                 </div>
@@ -382,23 +362,6 @@ export default function BannersManager() {
                     </span>
                   </div>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mb-1">
-                  Target Solution Page (&quot;More&quot; Button Redirect)
-                </label>
-                <select
-                  value={redirectPath}
-                  onChange={(e) => setRedirectPath(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#00685e]/20 focus:border-[#00685e]"
-                >
-                  {OMEDO_REDIRECT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               <div>

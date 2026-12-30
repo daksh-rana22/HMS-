@@ -64,11 +64,12 @@ export {
   fetchBanners,
   createBanner,
   updateBanner,
+  patchBannerStatus,
   deleteBanner,
-  getCachedBanners,
   getBannerSlideDuration,
   saveBannerSlideDuration,
   normalizeBannerRecord,
+  resolveBannerImageUrl,
 } from './banners.service'
 
 // Export & File Utilities

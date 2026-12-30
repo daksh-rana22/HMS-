@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, ChevronRight, ArrowRight, X } from 'lucide-react'
 import {
   fetchBanners,
-  getCachedBanners,
   getBannerSlideDuration,
 } from '../../services/api'
 
@@ -13,7 +12,7 @@ import {
  * Displays active banners configured in the Admin Console (/login -> Banners tab).
  */
 export default function BannerSliderSection() {
-  const [banners, setBanners] = useState(() => getCachedBanners())
+  const [banners, setBanners] = useState([])
   const [slideDuration, setSlideDuration] = useState(() => getBannerSlideDuration())
   const [currentIndex, setCurrentIndex] = useState(0)
   const [direction, setDirection] = useState(0)
@@ -21,19 +20,20 @@ export default function BannerSliderSection() {
   const timerRef = useRef(null)
 
   useEffect(() => {
-    fetchBanners().then((res) => {
-      if (res?.list) setBanners(res.list)
-    })
+    const load = () => {
+      fetchBanners({ isActive: true }).then((res) => {
+        if (res?.list) setBanners(res.list)
+      })
+    }
+    load()
 
     const handleSync = () => {
-      setBanners(getCachedBanners())
+      load()
       setSlideDuration(getBannerSlideDuration())
     }
 
-    window.addEventListener('storage', handleSync)
     window.addEventListener('omedo_banners_updated', handleSync)
     return () => {
-      window.removeEventListener('storage', handleSync)
       window.removeEventListener('omedo_banners_updated', handleSync)
     }
   }, [])
