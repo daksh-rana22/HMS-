@@ -1,6 +1,6 @@
 export const navLinks = [
-  { name: 'OMEDO Clinic', path: '/omedo-clinic', icon: 'stethoscope' },
-  { name: 'OMEDO HMS', path: '/omedo-hms', icon: 'domain' },
+  { name: 'OMEDO-Clinic', path: '/omedo-clinic', icon: 'stethoscope' },
+  { name: 'OMEDO-HMS', path: '/omedo-hms', icon: 'domain' },
   { name: 'ABDM', path: '/abdm-integration', icon: 'verified' },
   {
     name: 'Company',
