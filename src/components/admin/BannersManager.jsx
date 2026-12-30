@@ -203,36 +203,36 @@ export default function BannersManager() {
       {/* Banners Grid */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
         {banners.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
             {banners.map((banner) => (
               <div
                 key={banner.id}
-                className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between hover:shadow-sm transition-all"
+                className="p-3 rounded-2xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between hover:shadow-sm transition-all"
               >
-                <div className="space-y-3">
-                  <div className="aspect-video w-full rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center relative">
+                <div className="space-y-2">
+                  <div className="h-28 sm:h-32 w-full rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center relative">
                     <img
                       src={banner.image_url}
                       alt={banner.title}
                       className="w-full h-full object-cover select-none"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <h4 className="font-extrabold text-slate-900 text-sm truncate" title={banner.title}>
+                  <div className="space-y-0.5">
+                    <h4 className="font-extrabold text-slate-900 text-xs truncate" title={banner.title}>
                       {banner.title}
                     </h4>
                     {banner.description && (
-                      <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">{banner.description}</p>
+                      <p className="text-[11px] text-slate-500 leading-snug line-clamp-1">{banner.description}</p>
                     )}
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-200/70 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5">
+                <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 flex items-center justify-between gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleToggleBannerStatus(banner)}
-                      className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase border cursor-pointer transition-colors ${
+                      className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase border cursor-pointer transition-colors ${
                         banner.is_active
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           : 'bg-slate-100 text-slate-500 border-slate-200'
@@ -241,27 +241,27 @@ export default function BannersManager() {
                       {banner.is_active ? 'Active' : 'Inactive'}
                     </button>
                     {banner.sort_order != null && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase border bg-blue-50 text-blue-700 border-blue-200">
+                      <span className="text-[9px] px-2 py-0.5 rounded-full font-bold uppercase border bg-blue-50 text-blue-700 border-blue-200">
                         Order: {banner.sort_order}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openEditModal(banner)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-all cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold transition-all cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-sm">edit</span>
+                      <span className="material-symbols-outlined text-xs">edit</span>
                       <span>Edit</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteBanner(banner)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold transition-all cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[11px] font-bold transition-all cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-sm">delete</span>
+                      <span className="material-symbols-outlined text-xs">delete</span>
                       <span>Delete</span>
                     </button>
                   </div>
